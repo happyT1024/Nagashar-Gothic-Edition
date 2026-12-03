@@ -7,6 +7,7 @@ from ..constants import *  # noqa: F401,F403 — игровые констант
 from .geometry import INITIAL_POS, RCOORD
 from .generator import makegraph, reconstruct
 from .validation import check, graph_from_edges, valid_saved_maps
+from .visibility import Visibility
 
 
 class Engine:
@@ -30,6 +31,7 @@ class Engine:
         self.maze_versions = []
         self.maze_version = 0
         self.history = []
+        self.visibility = Visibility()
         self._reconstruct(full=True)
         self.reset_history()
 
@@ -196,6 +198,11 @@ class Engine:
         self.checkpoint_current()
         self._notify()
 
+    def toggle_room_visibility(self,floor,rid):
+        state=self.visibility.toggle(floor,rid)
+        labels={'current':'текущая комната партии','visited':'посещённая, не текущая','hidden':'скрыта'}
+        self.log_event(f'Экран игроков: {self.floor_name(floor)}/{rid} — {labels[state]}.')
+        self.checkpoint_current();self._notify();return state
     def shift_floors(self,manual=False):
         old=self.floors[:];values=[f for f in old if f!='Г'];rng=self._rng('floor-shuffle',self.elapsed,','.join(old))
         rng.shuffle(values)
@@ -244,7 +251,7 @@ class Engine:
         self._notify()
 
     def _history_snapshot(self):
-        return dict(elapsed=self.elapsed,cycle=self.cycle,cycle_started=self.cycle_started,floors=self.floors[:],prisoners=copy.deepcopy(self.prisoners),notes=self.notes,log_len=len(self.log),maze_version=self.maze_version,party_checkpoint=copy.deepcopy(self.party_checkpoint),completed_floors=self.completed_floors[:],route=self.route[:])
+        return dict(elapsed=self.elapsed,cycle=self.cycle,cycle_started=self.cycle_started,floors=self.floors[:],prisoners=copy.deepcopy(self.prisoners),notes=self.notes,log_len=len(self.log),maze_version=self.maze_version,party_checkpoint=copy.deepcopy(self.party_checkpoint),completed_floors=self.completed_floors[:],route=self.route[:],visibility=self.visibility.to_dict())
     def _prune_maze_versions(self):
         used=sorted({x['maze_version'] for x in self.history}|{self.maze_version})
         if len(used)==len(self.maze_versions):return
@@ -265,6 +272,7 @@ class Engine:
         if len(self.history)<=minutes:return False
         idx=len(self.history)-1-minutes;s=copy.deepcopy(self.history[idx])
         for k in ('elapsed','cycle','cycle_started','floors','prisoners','notes','maze_version','party_checkpoint','completed_floors','route'):setattr(self,k,s[k])
+        self.visibility=Visibility.from_dict(s.get('visibility'))
         self.log=self.log[:s['log_len']];self.maze_data=self.maze_versions[self.maze_version];self.history=self.history[:idx+1]
         self._prune_maze_versions();self.log_event(f'Откат на {minutes} мин.');self.checkpoint_current();self._notify();return True
     def save(self):
@@ -275,6 +283,7 @@ class Engine:
         if version==SCHEMA_VERSION and valid_saved_maps(data.get('maze_versions')):
             self.seed=int(data['seed']);self.maze_versions=copy.deepcopy(data['maze_versions']);self.history=copy.deepcopy(data['history']);self.log=list(data['log'])
             for k in ('elapsed','cycle','cycle_started','floors','prisoners','notes','maze_version','party_checkpoint','completed_floors','route'):setattr(self,k,copy.deepcopy(data[k]))
+            self.visibility=Visibility.from_dict(data.get('visibility'))
             self.maze_data=self.maze_versions[self.maze_version]
             self._notify()
             return
