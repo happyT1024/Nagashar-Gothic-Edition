@@ -11,6 +11,7 @@ from ..constants import CENTER, CORNERS, FLOORS, INTERVALS, SIZES, VERSION
 from ..core.engine import Engine
 from ..theme import C
 from .maze_widget import render_maze
+from .player_view import PlayerWindow
 
 
 class App(tk.Tk):
@@ -28,6 +29,8 @@ class App(tk.Tk):
             pass
         self.e = Engine()
         self.level = tk.IntVar(value=5)
+        self.player_window = None
+        self.player_window_geometry = None
         self.running = False
         self.after_id = None
         self.real_seconds_accum = 0.0
@@ -228,6 +231,7 @@ class App(tk.Tk):
         self.canvas.bind("<ButtonPress-1>", self.on_canvas_press)
         self.canvas.bind("<B1-Motion>", self.on_canvas_drag)
         self.canvas.bind("<ButtonRelease-1>", self.on_canvas_release)
+        self.canvas.bind("<Button-3>", self.on_canvas_right_click)
 
         right = ttk.Frame(body, style="FrameBorder.TFrame", padding=7, width=350)
         right.pack(side="right", fill="y", padx=(7, 0))
@@ -289,6 +293,7 @@ class App(tk.Tk):
         foot.pack(fill="x")
         self.status = ttk.Label(foot, text="Готово", foreground=C["muted"])
         self.status.pack(side="left")
+        ttk.Button(foot, text="Экран игроков", command=self.toggle_player_view).pack(side="right", padx=3)
         ttk.Button(foot, text="Сохранить", command=self.save).pack(side="right", padx=3)
         ttk.Button(foot, text="Загрузить", command=self.load_dialog).pack(side="right", padx=3)
 
@@ -433,6 +438,30 @@ class App(tk.Tk):
     def select_floor_at(self, event):
         # На карте отображается только выбранный этаж; переключение выполняется списком слева.
         return
+
+    def on_canvas_right_click(self, event):
+        """ПКМ по комнате карты мастера: отметка видимости для экрана игроков."""
+        for box in reversed(self.room_hitboxes):
+            x1, y1, x2, y2, floor_id, room_id, level = box
+            if x1 <= event.x <= x2 and y1 <= event.y <= y2:
+                state = self.e.toggle_room_visibility(floor_id, room_id)
+                labels = {"current": "текущая комната партии",
+                          "visited": "посещённая", "hidden": "скрыта"}
+                self.status.configure(
+                    text=f"Экран игроков: {self.e.floor_name(floor_id)}/{room_id} — {labels[state]}."
+                )
+                self.refresh()
+                self.autosave()
+                return
+        # Клик мимо комнат — no-op.
+
+    def toggle_player_view(self):
+        """Открывает окно игроков на втором мониторе или закрывает его."""
+        if self.player_window is not None and self.player_window.winfo_exists():
+            self.player_window.close()
+            return
+        self.player_window = PlayerWindow(self)
+        self.status.configure(text="Экран игроков открыт: перетащи окно на второй монитор.")
 
     def refresh(self):
         self.time_label.configure(text=self.e.clock)
@@ -888,10 +917,14 @@ class App(tk.Tk):
 
     def autosave(self):
         self.e.checkpoint_current()
+        if self.player_window is not None and self.player_window.winfo_exists():
+            self.player_window_geometry = self.player_window.geometry()
         path = self.save_path()
         temp = path.with_suffix(".tmp")
         try:
-            temp.write_text(json.dumps(self.e.save(), ensure_ascii=False, indent=2), encoding="utf-8")
+            data = self.e.save()
+            data["player_window_geometry"] = self.player_window_geometry
+            temp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
             temp.replace(path)
             return True
         except OSError as ex:
@@ -911,7 +944,13 @@ class App(tk.Tk):
         path = self.save_path()
         if path.exists():
             try:
-                self.e.load(json.loads(path.read_text(encoding="utf-8")))
+                data = json.loads(path.read_text(encoding="utf-8"))
+                geometry = data.get("player_window_geometry")
+                if isinstance(geometry, str) and geometry:
+                    self.player_window_geometry = geometry
+                    if self.player_window is not None and self.player_window.winfo_exists():
+                        self.player_window.geometry(geometry)
+                self.e.load(data)
             except Exception as ex:
                 messagebox.showwarning("Нагашар", f"Не удалось загрузить сохранение: {ex}")
 
@@ -921,6 +960,8 @@ class App(tk.Tk):
         messagebox.showinfo("Нагашар", "Сохранение загружено.")
 
     def close(self):
+        if self.player_window is not None and self.player_window.winfo_exists():
+            self.player_window.close()
         self.autosave()
         self.last_tick_monotonic = None
         if self.after_id:

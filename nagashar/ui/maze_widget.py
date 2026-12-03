@@ -3,15 +3,24 @@
 from ..constants import (
     BONUS_ROOMS, BOSS_ROOMS, CENTER, FLOORS, MINIBOSS_ROOMS, STARTS, VERSION
 )
+from ..core.visibility import CURRENT, VISITED, Visibility, rotate_pos
 from ..theme import C
 
+PLAYER_VISITED_FILL = "#2b1e27"
+PLAYER_CURRENT_FILL = "#47304a"
 
-def render_maze(canvas, engine, floor_id, *, art=None, selected_prisoner=None):
+
+def render_maze(canvas, engine, floor_id, *, art=None, selected_prisoner=None,
+                player_view=False, visibility=None, rotation=0):
     """Рисует этаж floor_id на canvas.
 
     Возвращает (room_hitboxes, token_hitboxes, board_rect) для обработки
-    событий мыши вызывающей стороной.
+    событий мыши вызывающей стороной. Режим игрока (player_view=True): туман
+    войны — только отмеченные ведущим комнаты, поворот карты на rotation
+    градусов; без токенов, маркеров, подписей слоёв и статистики.
     """
+    if player_view:
+        return _render_player_view(canvas, engine, floor_id, visibility, rotation, art)
     c = canvas
     c.delete("all")
     room_hitboxes = []
@@ -167,3 +176,74 @@ def render_maze(canvas, engine, floor_id, *, art=None, selected_prisoner=None):
                   font=("Segoe UI", max(8, min(11, int(cell*0.13))), "bold"))
 
     return room_hitboxes, token_hitboxes, board_rect
+
+
+def _render_player_view(canvas, engine, floor_id, visibility, rotation, art):
+    """Экран игроков: скрытые комнаты не рисуются, посещённые — тусклые без
+    стен, текущая — со светящимися стенами; из подписей только номер комнаты."""
+    c = canvas
+    c.delete("all")
+    room_hitboxes = []
+    if visibility is None:
+        visibility = Visibility()
+
+    w = max(c.winfo_width(), 420)
+    h = max(c.winfo_height(), 420)
+    if art is not None:
+        c.create_image(w/2, h/2, image=art)
+
+    margin_x = 24
+    top = 18
+    bottom = 34
+    board = max(260, min(w-2*margin_x, h-top-bottom-12))
+    cell = board / 7
+    gx = (w-board)/2
+    gy = top + max(0, (h-top-bottom-board)/2)
+    wall_width = max(2, int(cell*0.045))
+    board_rect = (gx, gy, gx+board, gy+board)
+
+    c.create_rectangle(2, 2, w-3, h-3, outline="#69454d", width=1)
+    c.create_rectangle(gx-10, gy-10, gx+board+10, gy+board+10,
+                       fill="#201219", outline=C["gold"], width=2)
+    c.create_rectangle(gx-5, gy-5, gx+board+5, gy+board+5,
+                       outline="#674043", width=1)
+
+    pos_to_room, _ = engine.current_layout(floor_id)
+    visited, current = visibility.floor_state(floor_id)
+    level = engine.floor_number(floor_id)
+    number_font = max(9, min(17, int(cell*0.25)))
+
+    for (x, y), rid in pos_to_room.items():
+        if rid == current:
+            state = CURRENT
+        elif rid in visited:
+            state = VISITED
+        else:
+            continue
+        dx, dy = rotate_pos(x, y, rotation)
+        x0, y0 = gx+dx*cell, gy+dy*cell
+        x1, y1 = x0+cell, y0+cell
+        room_hitboxes.append((x0, y0, x1, y1, floor_id, rid, level))
+        if state == CURRENT:
+            glow_width = max(3, int(cell*0.07))
+            c.create_rectangle(x0, y0, x1, y1, fill=PLAYER_CURRENT_FILL,
+                               outline=C["glow"], width=glow_width)
+            c.create_rectangle(x0+glow_width+1, y0+glow_width+1,
+                               x1-glow_width-1, y1-glow_width-1,
+                               outline="#e59ab2", width=1)
+            text_fill = "#fff1e9"
+        else:
+            c.create_rectangle(x0, y0, x1, y1, fill=PLAYER_VISITED_FILL,
+                               outline=PLAYER_VISITED_FILL, width=0)
+            text_fill = C["muted"]
+        if rid == CENTER:
+            label = CENTER
+            font = ("Georgia", max(7, int(cell*0.16)), "bold")
+        else:
+            label = f"{int(rid[3:]):02d}"
+            font = ("Georgia", number_font, "bold")
+        c.create_text((x0+x1)/2, (y0+y1)/2, text=label, fill=text_fill, font=font)
+
+    c.create_rectangle(gx, gy, gx+board, gy+board, outline=C["gold"], width=wall_width+1)
+
+    return room_hitboxes, [], board_rect
