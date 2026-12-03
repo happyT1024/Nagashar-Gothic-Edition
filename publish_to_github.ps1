@@ -100,8 +100,13 @@ try {
         }
 
         # If repo already exists, use it only if private and empty.
-        $visibility = (& gh repo view $fullName --json visibility --jq .visibility 2>$null | Out-String).Trim()
-        $repoExists = ($LASTEXITCODE -eq 0)
+        # Capture the native exit code immediately. Do not pipe gh output
+        # through Out-String before reading $LASTEXITCODE: that can replace
+        # the exit code with the pipeline's success status in PowerShell.
+        $visibilityOutput = & gh repo view $fullName --json visibility --jq .visibility 2>$null
+        $viewExitCode = $LASTEXITCODE
+        $visibility = ($visibilityOutput -join "`n").Trim()
+        $repoExists = ($viewExitCode -eq 0)
 
         if ($repoExists) {
             if ($visibility -ne "PRIVATE") {
@@ -127,6 +132,7 @@ try {
             & git push -u origin main
             if ($LASTEXITCODE -ne 0) { throw "Не удалось отправить main в GitHub." }
         } else {
+            Write-Host "Репозиторий ещё не найден. Создаю новый приватный репозиторий..." -ForegroundColor Yellow
             & gh repo create $RepoName --private --source . --remote origin --push
             if ($LASTEXITCODE -ne 0) { throw "GitHub не смог создать приватный репозиторий и отправить main." }
         }
