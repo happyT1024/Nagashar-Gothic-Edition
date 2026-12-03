@@ -1,0 +1,14 @@
+{
+  "seeds": 10,
+  "cycles": 6,
+  "floor_configurations_checked": 10080,
+  "start_routes": 34560,
+  "minimum_key_fights": {
+    "3": 34560
+  },
+  "version": "1.5.3",
+  "unit_tests": 13,
+  "gui_smoke_test": "passed",
+  "migration_from_1_5_2": "passed",
+  "unique_destinations_both_borders": "passed"
+}
