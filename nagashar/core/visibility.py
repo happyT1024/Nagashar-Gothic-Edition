@@ -7,9 +7,13 @@
 """
 import random
 
+from ..constants import FLOORS
+
 ROTATIONS = (0, 90, 180, 270)
 
 HIDDEN, VISITED, CURRENT = "hidden", "visited", "current"
+
+STATE_LABELS = {CURRENT: "текущая комната партии", VISITED: "посещённая", HIDDEN: "скрыта"}
 
 
 class Visibility:
@@ -26,7 +30,7 @@ class Visibility:
         if not isinstance(data, dict):
             return floors
         for floor, entry in data.items():
-            if not isinstance(entry, dict):
+            if floor not in FLOORS or not isinstance(entry, dict):
                 continue
             visited = entry.get("visited")
             current = entry.get("current")

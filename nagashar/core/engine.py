@@ -7,7 +7,7 @@ from ..constants import *  # noqa: F401,F403 — игровые констант
 from .geometry import INITIAL_POS, RCOORD
 from .generator import makegraph, reconstruct
 from .validation import check, graph_from_edges, valid_saved_maps
-from .visibility import Visibility
+from .visibility import STATE_LABELS, Visibility
 
 
 class Engine:
@@ -199,9 +199,9 @@ class Engine:
         self._notify()
 
     def toggle_room_visibility(self,floor,rid):
+        if floor not in FLOORS:raise ValueError('Неверный этаж.')
         state=self.visibility.toggle(floor,rid)
-        labels={'current':'текущая комната партии','visited':'посещённая, не текущая','hidden':'скрыта'}
-        self.log_event(f'Экран игроков: {self.floor_name(floor)}/{rid} — {labels[state]}.')
+        self.log_event(f'Экран игроков: {self.floor_name(floor)}/{rid} — {STATE_LABELS[state]}.')
         self.checkpoint_current();self._notify();return state
     def shift_floors(self,manual=False):
         old=self.floors[:];values=[f for f in old if f!='Г'];rng=self._rng('floor-shuffle',self.elapsed,','.join(old))

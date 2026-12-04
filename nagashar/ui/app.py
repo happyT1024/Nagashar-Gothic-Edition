@@ -9,6 +9,7 @@ from tkinter import ttk, messagebox, simpledialog
 
 from ..constants import CENTER, CORNERS, FLOORS, INTERVALS, SIZES, VERSION
 from ..core.engine import Engine
+from ..core.visibility import STATE_LABELS
 from ..theme import C
 from .maze_widget import render_maze
 from .player_view import PlayerWindow
@@ -445,10 +446,8 @@ class App(tk.Tk):
             x1, y1, x2, y2, floor_id, room_id, level = box
             if x1 <= event.x <= x2 and y1 <= event.y <= y2:
                 state = self.e.toggle_room_visibility(floor_id, room_id)
-                labels = {"current": "текущая комната партии",
-                          "visited": "посещённая", "hidden": "скрыта"}
                 self.status.configure(
-                    text=f"Экран игроков: {self.e.floor_name(floor_id)}/{room_id} — {labels[state]}."
+                    text=f"Экран игроков: {self.e.floor_name(floor_id)}/{room_id} — {STATE_LABELS[state]}."
                 )
                 self.refresh()
                 self.autosave()
@@ -503,6 +502,10 @@ class App(tk.Tk):
             text="Симуляция идёт · 1:1 с реальным временем" if self.running
             else "Пауза · изменения сохраняются автоматически"
         )
+        # Смена этажа мастером не порождает события Engine — окно игроков
+        # без отмеченной позиции показывает этаж мастера и могло устареть.
+        if self.player_window is not None and self.player_window.winfo_exists():
+            self.player_window.refresh()
 
     def update_real_time_label(self):
         if self.running:
@@ -949,7 +952,10 @@ class App(tk.Tk):
                 if isinstance(geometry, str) and geometry:
                     self.player_window_geometry = geometry
                     if self.player_window is not None and self.player_window.winfo_exists():
-                        self.player_window.geometry(geometry)
+                        try:
+                            self.player_window.geometry(geometry)
+                        except tk.TclError:
+                            pass
                 self.e.load(data)
             except Exception as ex:
                 messagebox.showwarning("Нагашар", f"Не удалось загрузить сохранение: {ex}")

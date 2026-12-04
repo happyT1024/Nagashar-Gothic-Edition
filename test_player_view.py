@@ -107,6 +107,16 @@ class EngineVisibilityTests(unittest.TestCase):
         self.assertTrue(e2.rewind(60))
         self.assertEqual(e2.visibility.to_dict(), {})
 
+    def test_visibility_survives_cycle_reset(self):
+        # Пин поведения: видимость переживает суточный сброс, как память заключённых.
+        e = Engine(seed=30)
+        e.toggle_room_visibility("В", "С3-04")
+        e.toggle_room_visibility("Б", "С1-02")
+        e.reset_cycle()
+        self.assertEqual(e.visibility.room_state("В", "С3-04"), VISITED)
+        self.assertEqual(e.visibility.room_state("Б", "С1-02"), CURRENT)
+        self.assertEqual(e.visibility.current_floor(), "Б")
+
     def test_save_load_roundtrip(self):
         e = Engine(seed=23)
         e.prisoners = [player()]
@@ -155,6 +165,9 @@ class PlayerViewGuiTests(unittest.TestCase):
         except tk.TclError as ex:
             App.save_path = self._old_save_path
             self.skipTest(f"нет дисплея Tk: {ex}")
+        except Exception:
+            App.save_path = self._old_save_path
+            raise
         self.app.update_idletasks()
         self.app.update()
         self.app.draw()
@@ -278,6 +291,53 @@ class PlayerViewGuiTests(unittest.TestCase):
         app.update()
         self.assertTrue(self._glow_items(pw2))
         self.assertEqual(pw2.shown_floor, e.visibility.current_floor())
+
+    def test_geometry_restored_via_load_in_second_app(self):
+        from nagashar.ui.app import App
+        app = self.app
+        app.toggle_player_view()
+        app.player_window.geometry("700x800+120+80")
+        app.update()
+        expected = app.player_window.geometry()
+        self.assertTrue(app.autosave())
+        app.close()  # «перезапуск»: первый экземпляр закрыт
+        app2 = App()
+        try:
+            app2.update_idletasks()
+            app2.update()
+            self.assertEqual(app2.player_window_geometry, expected)
+            app2.toggle_player_view()
+            app2.update()
+            self.assertTrue(
+                app2.player_window.geometry().startswith(expected.split("+")[0]))
+            # позиция за пределами экрана (второй монитор отключён) → default
+            path = self.tmp / "nagashar_save.json"
+            data = json.loads(path.read_text(encoding="utf-8"))
+            data["player_window_geometry"] = "700x800+100000+100000"
+            path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+            app2.toggle_player_view()
+            app2._load()
+            app2.toggle_player_view()
+            app2.update()
+            self.assertTrue(app2.player_window.geometry().startswith("820x900"))
+        finally:
+            app2.close()
+
+    def test_load_with_unknown_floor_keeps_player_window_alive(self):
+        app = self.app
+        app.toggle_player_view()
+        pw = app.player_window
+        app.update()
+        data = json.loads(json.dumps(app.e.save()))
+        data["visibility"] = {
+            "X": {"visited": ["С3-01"], "current": "С3-01"},
+            app.e.floors[4]: {"visited": ["С3-02"], "current": "С3-02"},
+        }
+        app.e.load(data)  # мусорный этаж отфильтрован, окно пережило _notify
+        app.update()
+        self.assertEqual(app.e.visibility.current_floor(), app.e.floors[4])
+        self.assertEqual(pw.shown_floor, app.e.floors[4])
+        self.assertTrue(self._glow_items(pw))
 
 
 if __name__ == "__main__":

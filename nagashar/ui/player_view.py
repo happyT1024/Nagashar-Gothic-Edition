@@ -1,10 +1,13 @@
 # -*- coding: utf-8 -*-
 """Окно игроков: туман войны и часы цикла. Только просмотр, без управления."""
+import re
 import tkinter as tk
 
 from ..core.visibility import rotation_for
 from ..theme import C
 from .maze_widget import render_maze
+
+DEFAULT_GEOMETRY = "820x900"
 
 
 class PlayerWindow(tk.Toplevel):
@@ -23,13 +26,12 @@ class PlayerWindow(tk.Toplevel):
         self.configure(bg=C["bg"])
         self.minsize(420, 480)
         geometry = app.player_window_geometry
-        if geometry:
-            try:
-                self.geometry(geometry)
-            except tk.TclError:
-                self.geometry("820x900")
-        else:
-            self.geometry("820x900")
+        if not geometry or not self._position_visible(geometry):
+            geometry = DEFAULT_GEOMETRY
+        try:
+            self.geometry(geometry)
+        except tk.TclError:
+            self.geometry(DEFAULT_GEOMETRY)
 
         clock_box = tk.Frame(self, bg=C["panel"])
         clock_box.pack(fill="x")
@@ -47,6 +49,17 @@ class PlayerWindow(tk.Toplevel):
         self.protocol("WM_DELETE_WINDOW", self.close)
         self.engine.subscribe(self.refresh)
         self.refresh()
+
+    def _position_visible(self, geometry):
+        """Угол сохранённой позиции в пределах текущего экрана?
+
+        Второй монитор мог быть отключён: окно не должно открываться вслепую.
+        """
+        match = re.match(r"^\d+x\d+([+-]\d+)([+-]\d+)$", geometry)
+        if not match:
+            return False
+        x, y = int(match.group(1)), int(match.group(2))
+        return 0 <= x < self.winfo_screenwidth() and 0 <= y < self.winfo_screenheight()
 
     def refresh(self):
         """Перерисовка по уведомлению Engine: часы и карта игроков."""

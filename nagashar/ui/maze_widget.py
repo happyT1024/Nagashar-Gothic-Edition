@@ -6,9 +6,6 @@ from ..constants import (
 from ..core.visibility import CURRENT, VISITED, Visibility, rotate_pos
 from ..theme import C
 
-PLAYER_VISITED_FILL = "#2b1e27"
-PLAYER_CURRENT_FILL = "#47304a"
-
 
 def render_maze(canvas, engine, floor_id, *, art=None, selected_prisoner=None,
                 player_view=False, visibility=None, rotation=0):
@@ -226,15 +223,15 @@ def _render_player_view(canvas, engine, floor_id, visibility, rotation, art):
         room_hitboxes.append((x0, y0, x1, y1, floor_id, rid, level))
         if state == CURRENT:
             glow_width = max(3, int(cell*0.07))
-            c.create_rectangle(x0, y0, x1, y1, fill=PLAYER_CURRENT_FILL,
+            c.create_rectangle(x0, y0, x1, y1, fill=C["pv_current"],
                                outline=C["glow"], width=glow_width)
             c.create_rectangle(x0+glow_width+1, y0+glow_width+1,
                                x1-glow_width-1, y1-glow_width-1,
-                               outline="#e59ab2", width=1)
-            text_fill = "#fff1e9"
+                               outline=C["pv_current_edge"], width=1)
+            text_fill = C["pv_text"]
         else:
-            c.create_rectangle(x0, y0, x1, y1, fill=PLAYER_VISITED_FILL,
-                               outline=PLAYER_VISITED_FILL, width=0)
+            c.create_rectangle(x0, y0, x1, y1, fill=C["pv_visited"],
+                               outline=C["pv_visited"], width=0)
             text_fill = C["muted"]
         if rid == CENTER:
             label = CENTER
