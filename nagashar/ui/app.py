@@ -14,6 +14,8 @@ from ..theme import C
 from .maze_widget import render_maze
 from .player_view import PlayerWindow
 
+AUTOSAVE_DEBOUNCE_MS = 800
+
 
 class App(tk.Tk):
     def __init__(self):
@@ -34,6 +36,7 @@ class App(tk.Tk):
         self.player_window_geometry = None
         self.running = False
         self.after_id = None
+        self._autosave_job = None
         self.real_seconds_accum = 0.0
         self.last_tick_monotonic = None
         self.floor_var = tk.StringVar()
@@ -53,6 +56,7 @@ class App(tk.Tk):
         self._ui()
         self._load()
         self.refresh()
+        self.after_idle(self._warm_start)
         self.protocol("WM_DELETE_WINDOW", self.close)
 
     def app_dir(self):
@@ -420,7 +424,7 @@ class App(tk.Tk):
                 self.e.secure_checkpoint(prisoner)
             self.level.set(level)
             self.refresh()
-            self.autosave()
+            self.autosave_later()
             if new_layer == 0:
                 self.activate_center(prisoner)
         else:
@@ -450,7 +454,7 @@ class App(tk.Tk):
                     text=f"Экран игроков: {self.e.floor_name(floor_id)}/{room_id} — {STATE_LABELS[state]}."
                 )
                 self.refresh()
-                self.autosave()
+                self.autosave_later()
                 return
         # Клик мимо комнат — no-op.
 
@@ -577,7 +581,7 @@ class App(tk.Tk):
 
     def notes_changed(self, _event=None):
         self.e.notes = self.notes_box.get("1.0", "end-1c")
-        self.autosave()
+        self.autosave_later()
 
     def toggle(self):
         self.running = not self.running
@@ -612,7 +616,7 @@ class App(tk.Tk):
             self.real_seconds_accum -= minutes * 60
             self.e.advance(minutes)
             self.refresh()
-            self.autosave()
+            self.autosave_later()
         else:
             self.update_real_time_label()
 
@@ -620,10 +624,13 @@ class App(tk.Tk):
 
     def step(self, minutes):
         if self.running:
+            self.status.configure(
+                text="Ручной шаг времени доступен на паузе — сначала останови цикл кнопкой «Ⅱ Пауза»."
+            )
             return
         self.e.advance(minutes)
         self.refresh()
-        self.autosave()
+        self.autosave_later()
 
     def rewind_hour(self):
         """Останавливает симуляцию и возвращает все игровые изменения на 60 минут."""
@@ -918,7 +925,18 @@ class App(tk.Tk):
     def save_path(self):
         return self.app_dir() / "nagashar_save.json"
 
+    def _warm_start(self):
+        """Прогрев в простое: первый клик не платит за холодный путь сохранения."""
+        try:
+            json.dumps(self.e.save(), ensure_ascii=False, indent=2)
+        except Exception:
+            pass
+
     def autosave(self):
+        """Немедленная запись сейва; отменяет запланированную отложенную."""
+        if self._autosave_job is not None:
+            self.after_cancel(self._autosave_job)
+            self._autosave_job = None
         self.e.checkpoint_current()
         if self.player_window is not None and self.player_window.winfo_exists():
             self.player_window_geometry = self.player_window.geometry()
@@ -934,6 +952,16 @@ class App(tk.Tk):
             self.status.configure(text=f"Ошибка сохранения: {ex}")
             return False
 
+    def autosave_later(self):
+        """Отложенная запись: серия действий схлопывается в одну запись после паузы."""
+        if self._autosave_job is not None:
+            self.after_cancel(self._autosave_job)
+        self._autosave_job = self.after(AUTOSAVE_DEBOUNCE_MS, self._autosave_deferred)
+
+    def _autosave_deferred(self):
+        self._autosave_job = None
+        self.autosave()
+
     def save(self):
         try:
             if self.autosave():
@@ -944,6 +972,9 @@ class App(tk.Tk):
             messagebox.showerror("Нагашар", f"Не удалось сохранить состояние:\n{ex}")
 
     def _load(self):
+        # Отложенные изменения должны попасть в файл до чтения.
+        if self._autosave_job is not None:
+            self.autosave()
         path = self.save_path()
         if path.exists():
             try:
