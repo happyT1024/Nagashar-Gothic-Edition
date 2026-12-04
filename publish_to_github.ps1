@@ -1,10 +1,10 @@
-﻿# Nagashar Gothic Edition 1.5.3 — publish to a private GitHub repository
+﻿# Nagashar Gothic Edition 1.6.0 — publish to a private GitHub repository
 $ErrorActionPreference = "Stop"
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $OutputEncoding = [System.Text.Encoding]::UTF8
 
 $RepoName = "Nagashar-Gothic-Edition"
-$ExpectedVersion = "1.5.3"
+$ExpectedVersion = "1.6.0"
 
 function Require-Command([string]$Name, [string]$InstallHint) {
     if (-not (Get-Command $Name -ErrorAction SilentlyContinue)) {

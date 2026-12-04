@@ -41,7 +41,7 @@ try {
     $shortcut.Arguments = '"' + (Join-Path $dest 'run.py') + '"'
     $shortcut.WorkingDirectory = $dest
     $shortcut.IconLocation = (Join-Path $dest 'nagashar.ico') + ',0'
-    $shortcut.Description = 'Нагашар — Gothic Edition 1.5.3'
+    $shortcut.Description = 'Нагашар — Gothic Edition 1.6.0'
     $shortcut.Save()
     Write-Host 'Готово! Ярлык «Нагашар» создан на рабочем столе.' -ForegroundColor Green
     Write-Host "Папка приложения и сохранения: $dest"
