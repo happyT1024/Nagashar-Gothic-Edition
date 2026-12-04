@@ -83,16 +83,19 @@ def _background(canvas, cache, used, w, h, gx, gy, board, art):
 
 
 def render_maze(canvas, engine, floor_id, *, art=None, selected_prisoner=None,
-                player_view=False, visibility=None, rotation=0):
+                player_view=False, visibility=None, rotation=0, pos_override=None):
     """Рисует этаж floor_id на canvas.
 
     Возвращает (room_hitboxes, token_hitboxes, board_rect) для обработки
     событий мыши вызывающей стороной. Режим игрока (player_view=True): туман
     войны — только отмеченные ведущим комнаты, поворот карты на rotation
     градусов; без токенов, маркеров, подписей слоёв и статистики.
+    pos_override — {rid: (fx, fy)} дробные позиции сетки вместо повёрнутых;
+    окно игроков так анимирует переезд комнат при повороте колец.
     """
     if player_view:
-        return _render_player_view(canvas, engine, floor_id, visibility, rotation, art)
+        return _render_player_view(canvas, engine, floor_id, visibility,
+                                   rotation, art, pos_override)
     c = canvas
     cache = _cache(c)
     used = set()
@@ -252,9 +255,12 @@ def render_maze(canvas, engine, floor_id, *, art=None, selected_prisoner=None,
     return room_hitboxes, token_hitboxes, board_rect
 
 
-def _render_player_view(canvas, engine, floor_id, visibility, rotation, art):
+def _render_player_view(canvas, engine, floor_id, visibility, rotation, art,
+                        pos_override=None):
     """Экран игроков: скрытые комнаты не рисуются, посещённые — тусклые без
-    стен, текущая — со светящимися стенами; из подписей только номер комнаты."""
+    стен, текущая — со светящимися стенами; из подписей только номер комнаты.
+    pos_override подменяет повёрнутые позиции комнат дробными (анимация);
+    стороны светящихся стен всегда считаются от логической позиции комнаты."""
     c = canvas
     cache = _cache(c)
     used = set()
@@ -279,7 +285,8 @@ def _render_player_view(canvas, engine, floor_id, visibility, rotation, art):
             state = VISITED
         else:
             continue
-        dx, dy = rotate_pos(x, y, rotation)
+        lx, ly = rotate_pos(x, y, rotation)
+        dx, dy = pos_override.get(rid, (lx, ly)) if pos_override else (lx, ly)
         x0, y0 = gx+dx*cell, gy+dy*cell
         x1, y1 = x0+cell, y0+cell
         room_hitboxes.append((x0, y0, x1, y1, floor_id, rid, level))
@@ -295,7 +302,7 @@ def _render_player_view(canvas, engine, floor_id, visibility, rotation, art):
                     other = pos_to_room[(nx, ny)]
                     if tuple(sorted((rid, other))) in active:
                         continue
-                ddx, ddy = rotate_pos(nx, ny, rotation)[0]-dx, rotate_pos(nx, ny, rotation)[1]-dy
+                ddx, ddy = rotate_pos(nx, ny, rotation)[0]-lx, rotate_pos(nx, ny, rotation)[1]-ly
                 if ddx == 1:
                     seg = (x1, y0, x1, y1)
                 elif ddx == -1:
