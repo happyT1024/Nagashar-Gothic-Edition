@@ -296,6 +296,79 @@ class PlayerViewGuiTests(unittest.TestCase):
         self.assertTrue(self._glow_items(pw2))
         self.assertEqual(pw2.shown_floor, e.visibility.current_floor())
 
+    def test_ring_rotation_animates_room_movement(self):
+        import time
+        from nagashar.core.visibility import rotate_pos, rotation_for
+        app = self.app
+        e = app.e
+        app.toggle_player_view()
+        pw = app.player_window
+        app.update()
+
+        # четыре разные комнаты одного этажа становятся видимыми
+        clicked = []
+        for box in list(app.room_hitboxes):
+            rid = box[5]
+            if rid == CENTER or rid in clicked:
+                continue
+            self._click_room(rid)
+            clicked.append(rid)
+            if len(clicked) == 4:
+                break
+        floor = pw.shown_floor
+        self.assertEqual(pw._view["floor"], floor)
+        self.assertEqual(set(pw._view["pos"]), set(clicked))
+        # отметка видимости сама по себе комнаты не двигает
+        self.assertIsNone(pw._anim)
+
+        before = dict(pw._view["pos"])
+        app.step(480)  # полная реконфигурация всех трёх колец
+        rotation = rotation_for(e.seed, e.cycle, floor, e.maze_version)
+        _, room_to_pos = e.current_layout(floor)
+        target = {rid: rotate_pos(*room_to_pos[rid], rotation) for rid in clicked}
+        movers = {rid for rid in clicked if before[rid] != target[rid]}
+        if not movers:
+            self.skipTest("случайная конфигурация оставила отмеченные комнаты на месте")
+        self.assertIsNotNone(pw._anim)
+        self.assertEqual(set(pw._anim["from"]), movers)
+
+        # первый кадр: едущие комнаты стартуют с прежних позиций
+        # (допуск 1 px: к моменту проверки анимация успевает сделать микрошаг)
+        bx0, by0, bx1, _ = pw.canvas._maze_cache["board_outline"][1]
+        cell = (bx1 - bx0) / 7
+        for rid in movers:
+            coords = pw.canvas._maze_cache[("room", rid)][1]
+            self.assertAlmostEqual(coords[0], bx0 + before[rid][0]*cell, delta=1.0)
+            self.assertAlmostEqual(coords[1], by0 + before[rid][1]*cell, delta=1.0)
+
+        # по ходу анимации комнаты смещаются с места
+        rid0 = next(iter(movers))
+        fx, fy = before[rid0]
+        deadline = time.monotonic() + 5
+        moved = False
+        while pw._anim is not None and time.monotonic() < deadline:
+            app.update()
+            time.sleep(0.01)
+            coords = pw.canvas._maze_cache[("room", rid0)][1]
+            if abs(coords[0]-(bx0+fx*cell)) > 1 or abs(coords[1]-(by0+fy*cell)) > 1:
+                moved = True
+        self.assertIsNone(pw._anim)
+        self.assertTrue(moved)
+
+        # финальный кадр: комнаты стоят точно на новых повёрнутых позициях
+        bx0, by0, bx1, _ = pw.canvas._maze_cache["board_outline"][1]
+        cell = (bx1 - bx0) / 7
+        for rid in clicked:
+            coords = pw.canvas._maze_cache[("room", rid)][1]
+            self.assertAlmostEqual(coords[0], bx0 + target[rid][0]*cell)
+            self.assertAlmostEqual(coords[1], by0 + target[rid][1]*cell)
+
+        # смена этажа (отметка на другом этаже) не анимируется
+        other = next(f for f in FLOORS if f != floor)
+        e.toggle_room_visibility(other, "С3-01")
+        self.assertEqual(pw.shown_floor, other)
+        self.assertIsNone(pw._anim)
+
     def test_geometry_restored_via_load_in_second_app(self):
         from nagashar.ui.app import App
         app = self.app
