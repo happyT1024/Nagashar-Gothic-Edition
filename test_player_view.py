@@ -193,8 +193,8 @@ class PlayerViewGuiTests(unittest.TestCase):
         from nagashar.theme import C
         items = []
         for item in window.canvas.find_all():
-            if window.canvas.type(item) == "rectangle" and \
-                    window.canvas.itemcget(item, "outline") == C["glow"]:
+            if window.canvas.type(item) == "line" and \
+                    window.canvas.itemcget(item, "fill") == C["glow"]:
                 items.append(item)
         return items
 
@@ -219,6 +219,10 @@ class PlayerViewGuiTests(unittest.TestCase):
         self.assertTrue(self._glow_items(pw))
         self.assertEqual(pw.shown_floor, floor_id)
         self.assertIn("Экран игроков", e.log[-1])
+
+        # светятся именно стены: число светящихся граней = 4 − число проходов комнаты
+        graph = e._graph_from_edges(e.active_passages(floor_id))
+        self.assertEqual(len(self._glow_items(pw)), 4 - len(graph[rid]))
 
         # повторные клики: текущая → посещённая → скрыта
         self._click_room(rid)
@@ -338,6 +342,43 @@ class PlayerViewGuiTests(unittest.TestCase):
         self.assertEqual(app.e.visibility.current_floor(), app.e.floors[4])
         self.assertEqual(pw.shown_floor, app.e.floors[4])
         self.assertTrue(self._glow_items(pw))
+
+    def test_step_autosave_is_debounced(self):
+        import time
+        import nagashar.ui.app as appmod
+        app = self.app
+        path = self.tmp / "nagashar_save.json"
+        old_delay = appmod.AUTOSAVE_DEBOUNCE_MS
+        appmod.AUTOSAVE_DEBOUNCE_MS = 30
+        try:
+            app.step(60)
+            # запись не на критическом пути клика
+            self.assertFalse(path.exists())
+            deadline = time.monotonic() + 2
+            while not path.exists() and time.monotonic() < deadline:
+                app.update()
+            self.assertTrue(path.exists())
+            data = json.loads(path.read_text(encoding="utf-8"))
+            self.assertEqual(data["elapsed"], 60)
+        finally:
+            appmod.AUTOSAVE_DEBOUNCE_MS = old_delay
+
+    def test_close_flushes_pending_autosave(self):
+        app = self.app
+        path = self.tmp / "nagashar_save.json"
+        app.step(120)
+        self.assertFalse(path.exists())
+        app.close()
+        self.assertTrue(path.exists())
+        data = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(data["elapsed"], 120)
+
+    def test_step_while_running_rejected_with_feedback(self):
+        app = self.app
+        app.running = True
+        app.step(60)
+        self.assertEqual(app.e.elapsed, 0)
+        self.assertIn("паузе", app.status.cget("text"))
 
 
 if __name__ == "__main__":
